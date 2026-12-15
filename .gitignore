@@ -1,0 +1,20 @@
+# Build artifacts
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+
+# Local configuration
+local.properties
+.idea/
+*.iml
+
+# libbox.aar собирается из официального sing-box (см. .github/workflows/libbox.yml
+# или docs/PHASE_0_REPORT.md) и не хранится в репозитории.
+app/libs/libbox.aar
+app/libs/libbox-sources.jar
+
+# Termux / misc
+.DS_Store
+*.log

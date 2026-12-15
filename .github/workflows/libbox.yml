@@ -1,0 +1,96 @@
+name: Build libbox.aar
+
+# Собирает libbox.aar из официального исходника sing-box.
+# Запуск: Actions → Build libbox.aar → Run workflow.
+# Секреты не требуются (используется публичный репозиторий SagerNet/sing-box).
+
+on:
+  workflow_dispatch:
+    inputs:
+      singbox_version:
+        description: "Тег sing-box (например v1.14.9)"
+        required: true
+        default: "v1.14.9"
+      targets:
+        description: "gomobile targets"
+        required: true
+        default: "android/arm64,android/arm"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout sing-box
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: ${{ inputs.singbox_version }}
+          path: sing-box
+          fetch-depth: 1
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: sing-box/go.sum
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android NDK r28
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+          add-to-path: false
+
+      - name: Install Android platform 24 (android.jar для gomobile)
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          yes | "$SDKMANAGER" "platforms;android-24" > /dev/null
+
+      - name: Install gomobile v0.1.12
+        run: |
+          set -euo pipefail
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.12
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build libbox.aar
+        working-directory: sing-box
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          SINGBOX_VERSION: ${{ inputs.singbox_version }}
+        run: |
+          set -euo pipefail
+          gomobile bind \
+            -o ../libbox.aar \
+            -target "${{ inputs.targets }}" \
+            -androidapi 24 \
+            -javapkg=com.hiki \
+            -libname=box \
+            -tags "with_gvisor,with_quic,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0" \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=${SINGBOX_VERSION} -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid=" \
+            ./experimental/libbox
+          ls -lh ../libbox.aar ../libbox-sources.jar
+
+      - name: Upload libbox artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbox-${{ inputs.singbox_version }}
+          path: |
+            libbox.aar
+            libbox-sources.jar
+          if-no-files-found: error
+          retention-days: 30

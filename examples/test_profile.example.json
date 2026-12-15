@@ -1,0 +1,15 @@
+{
+  "name": "my-vless",
+  "server": "vpn.example.com",
+  "server_port": 443,
+  "uuid": "00000000-0000-0000-0000-000000000000",
+  "flow": "xtls-rprx-vision",
+  "tls": true,
+  "sni": "vpn.example.com",
+  "allow_insecure": false,
+  "fingerprint": "chrome",
+  "transport": "",
+  "ws_path": "",
+  "ws_host": "",
+  "grpc_service_name": ""
+}
