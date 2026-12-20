@@ -1,64 +1,387 @@
 # HIKI VPN
 
-Универсальный VPN-клиент для Android на **Kotlin + Jetpack Compose** с движком
-**sing-box 1.14.9** (через `libbox.aar`).
+**HIKI VPN** — универсальный VPN-клиент для Android на **Kotlin** и **Jetpack Compose** с использованием VPN-движка [sing-box](https://github.com/SagerNet/sing-box).
 
-Текущий статус: **этап 0 — технический прототип**. Реализовано подключение к
-реальному VLESS-серверу через собственный `VpnService`, проверка `checkConfig`,
-отображение реального состояния и внешнего IP.
+Проект разрабатывается с упором на удобный интерфейс, поддержку популярных VPN-протоколов, управление серверами и подписками.
 
-- Репозиторий: https://github.com/PoNcHiK1337/hiki-vpn
-- CI-сборка `libbox.aar` (arm64-v8a + armeabi-v7a): Actions → «Build libbox.aar».
+> **Текущий статус: этап 0 — технический прототип.**
+>
+> На текущем этапе реализовано подключение к реальному VLESS-серверу через собственный Android `VpnService`, интеграция `libbox.aar`, проверка конфигурации и отображение реального состояния подключения.
+>
+> *Проект находится в активной разработке. Функциональность, интерфейс и архитектура могут изменяться. Пока приложение не предназначено для повседневного использования.*
 
-## Структура
+---
 
-```
+## Содержание
+
+- [Возможности](#возможности)
+- [Технологии](#технологии)
+- [Архитектура проекта](#архитектура-проекта)
+- [Поддерживаемые протоколы](#поддерживаемые-протоколы)
+- [Требования](#требования)
+- [Сборка на Android через Termux](#сборка-на-android-через-termux)
+- [Сборка на Windows](#сборка-на-windows)
+- [Сборка libbox.aar](#сборка-libboxaar)
+- [Тестовый профиль](#тестовый-профиль)
+- [Планы развития](#планы-развития)
+- [Лицензия](#лицензия)
+
+---
+
+## Возможности
+
+### Реализовано
+
+- [x] Android-приложение на Kotlin.
+- [x] Интерфейс на Jetpack Compose.
+- [x] Интеграция sing-box 1.14.9 через libbox.
+- [x] Собственный Android `VpnService`.
+- [x] Запрос системного разрешения VPN.
+- [x] Создание и проверка конфигурации через `Libbox.checkConfig()`.
+- [x] Подключение к реальному VLESS-серверу.
+- [x] Отображение состояния подключения.
+- [x] Проверка внешнего IP-адреса.
+- [x] Хранение тестового профиля локально.
+
+### В разработке
+
+- [ ] Полноценное управление VPN-профилями.
+- [ ] Импорт серверов по ссылкам.
+- [ ] Поддержка QR-кодов.
+- [ ] Поддержка подписок.
+- [ ] Статистика трафика.
+- [ ] Измерение задержки серверов.
+- [ ] Автоматическое переподключение.
+- [ ] Раздельное туннелирование приложений.
+- [ ] Расширенные настройки DNS и маршрутизации.
+
+---
+
+## Технологии
+
+| Компонент | Технология |
+|---|---|
+| Язык | Kotlin |
+| UI | Jetpack Compose |
+| VPN-движок | sing-box 1.14.9 |
+| Интеграция VPN | `libbox.aar` |
+| Android API | `VpnService` |
+| Асинхронность | Kotlin Coroutines |
+| Хранение настроек | DataStore (планируется) |
+| Локальная база данных | Room (планируется) |
+| Сборка | Gradle |
+| CI/CD | GitHub Actions |
+
+---
+
+## Архитектура проекта
+
+Текущая структура исходников:
+
+```text
 app/src/main/java/com/hiki/vpn/
-├── HikiApplication.kt        # инициализация libbox
-├── MainActivity.kt           # Compose UI, разрешение VPN
+├── HikiApplication.kt
+├── MainActivity.kt
+│
 ├── data/
-│   ├── TestProfile.kt        # модель тестового профиля
-│   └── ProfileStore.kt       # хранение в filesDir/test_profile.json
-├── di/AppContainer.kt        # ручной DI
+│   ├── TestProfile.kt
+│   └── ProfileStore.kt
+│
+├── di/
+│   └── AppContainer.kt
+│
 ├── engine/
-│   ├── EngineConfig.kt       # генератор конфигурации sing-box
-│   ├── EngineStatus.kt       # общее состояние (StateFlow)
-│   ├── IpChecker.kt          # проверка внешнего IP
-│   ├── LibboxRuntime.kt      # Libbox.setup / checkConfig
-│   ├── PlatformBridge.kt     # PlatformInterface: TUN, protect(), сеть
-│   └── SingboxEngine.kt      # CommandServer: start/stop
-├── service/HikiVpnService.kt # VpnService + foreground service
-└── ui/                       # Compose-экран и тема
+│   ├── EngineConfig.kt
+│   ├── EngineStatus.kt
+│   ├── IpChecker.kt
+│   ├── LibboxRuntime.kt
+│   ├── PlatformBridge.kt
+│   └── SingboxEngine.kt
+│
+├── service/
+│   └── HikiVpnService.kt
+│
+└── ui/
+    ├── DashboardScreen.kt
+    └── theme/
+        └── Theme.kt
 ```
+
+### Основные компоненты
+
+- **HikiApplication** — инициализация приложения и libbox.
+- **MainActivity** — главный экран и управление разрешениями VPN.
+- **EngineConfig** — генерация конфигурации sing-box.
+- **LibboxRuntime** — инициализация и проверка libbox.
+- **PlatformBridge** — взаимодействие движка с Android VPN API.
+- **SingboxEngine** — управление VPN-движком.
+- **HikiVpnService** — системный VPN-сервис Android.
+- **ProfileStore** — локальное хранение тестового профиля.
+
+---
+
+## Поддерживаемые протоколы
+
+VPN-движок sing-box поддерживает следующие протоколы, которые планируется интегрировать в HIKI VPN:
+
+| Протокол | Статус |
+|---|---|
+| VLESS | Реализован в прототипе |
+| VMess | Планируется |
+| Trojan | Планируется |
+| Shadowsocks | Планируется |
+| Hysteria2 | Планируется |
+| TUIC | Планируется |
+| SOCKS | Планируется |
+| HTTP | Планируется |
+
+> Наличие поддержки протокола в sing-box не означает, что соответствующий функционал уже реализован в интерфейсе HIKI VPN.
+
+---
+
+## Требования
+
+Для сборки проекта необходимы:
+
+- Git.
+- JDK.
+- Android SDK.
+- Android SDK Platform 36.
+- Android Build Tools 36.0.0.
+- Gradle Wrapper, поставляемый вместе с проектом.
+
+Для полноценной работы приложения дополнительно необходим `libbox.aar`.
+
+> **Важно:** для обычной сборки APK Go и Android NDK не требуются, если готовая библиотека `libbox.aar` уже находится в `app/libs/`.
+
+---
+
+## Сборка на Android через Termux
+
+Проект можно собирать непосредственно на Android-смартфоне, используя Termux.
+
+### 1. Установка инструментов
+
+Установить необходимые пакеты:
+
+```bash
+pkg update && pkg upgrade
+pkg install git openjdk-21
+```
+
+Android SDK должен быть установлен отдельно.
+
+### 2. Клонирование проекта
+
+```bash
+git clone https://github.com/PoNcHiK1337/hiki-vpn.git
+cd hiki-vpn
+```
+
+### 3. Настройка Android SDK
+
+Создать файл `local.properties` в корне проекта:
+
+```properties
+sdk.dir=/data/data/com.termux/files/home/android-sdk
+```
+
+При необходимости изменить путь на фактическое расположение SDK.
+
+### 4. Подготовка libbox
+
+Поместить готовый файл `libbox.aar` в:
+
+```text
+app/libs/libbox.aar
+```
+
+### 5. Сборка APK
+
+```bash
+./gradlew :app:assembleDebug --no-daemon
+```
+
+Готовый APK:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
+
+## Сборка на Windows
+
+HIKI VPN также можно собирать на обычном компьютере под Windows 10/11.
+
+### 1. Необходимые инструменты
+
+Установить:
+
+- Android Studio.
+- JDK 17 или другую версию, совместимую с Gradle-конфигурацией проекта.
+- Android SDK Platform 36.
+- Android Build Tools 36.0.0.
+- Git.
+
+Для локальной сборки `libbox.aar` дополнительно потребуются:
+
+- Go.
+- Android NDK.
+- gomobile.
+
+### 2. Клонирование проекта
+
+Открыть PowerShell:
+
+```powershell
+git clone https://github.com/PoNcHiK1337/hiki-vpn.git
+cd hiki-vpn
+```
+
+### 3. Настройка Android SDK
+
+Создать файл `local.properties` в корне проекта:
+
+```properties
+sdk.dir=C\:\\Users\\USERNAME\\AppData\\Local\\Android\\Sdk
+```
+
+Вместо `USERNAME` указать имя пользователя Windows.
+
+При необходимости изменить путь на фактическое расположение Android SDK.
+
+### 4. Подготовка libbox
+
+Поместить готовую библиотеку в:
+
+```text
+app/libs/libbox.aar
+```
+
+### 5. Сборка через PowerShell
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+Либо открыть проект в Android Studio и выбрать:
+
+```text
+Build → Build Bundle(s) / APK(s) → Build APK(s)
+```
+
+Готовый APK:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+---
 
 ## Сборка libbox.aar
 
-`libbox.aar` не хранится в репозитории. Два способа получить его:
+VPN-движок sing-box интегрируется в приложение через библиотеку `libbox.aar`.
 
-1. **GitHub Actions** (рекомендуется): Actions → «Build libbox.aar» →
-   Run workflow (тег `v1.14.9`) → скачать артефакт `libbox-...`.
-2. **Локально в Termux** (проверено): см. `docs/PHASE_0_REPORT.md`, раздел
-   «Сборка libbox.aar в Termux» (termux-ndk r30 + gomobile v0.1.12).
+Сам файл не хранится непосредственно в Git-репозитории.
 
-Положить файл в `app/libs/libbox.aar`.
+Получить библиотеку можно двумя способами.
 
-## Сборка APK
+### Способ 1. GitHub Actions (рекомендуется)
 
-```bash
-cd ~/hiki-vpn
-./gradlew :app:assembleDebug
-# app/build/outputs/apk/debug/app-debug.apk
+1. Открыть репозиторий HIKI VPN на GitHub.
+2. Перейти во вкладку **Actions**.
+3. Выбрать workflow **Build libbox.aar**.
+4. Запустить сборку с тегом `v1.14.9`.
+5. Дождаться завершения workflow.
+6. Скачать готовый артефакт.
+
+### Способ 2. Локальная сборка
+
+Возможна локальная сборка через Go, gomobile и Android NDK.
+
+- Для Windows используется полноценный Android NDK.
+- Для Termux предусмотрен экспериментальный вариант на базе Termux NDK.
+
+Подробности находятся в:
+
+```text
+docs/PHASE_0_REPORT.md
 ```
 
-Требуется `local.properties` с `sdk.dir=...` (в Termux: `~/android-sdk`).
+После получения библиотеки необходимо поместить её в:
+
+```text
+app/libs/libbox.aar
+```
+
+---
 
 ## Тестовый профиль
 
-Сервер задаётся в приложении: «Тестовый профиль (VLESS)» → JSON → «Сохранить».
-Файл: `/data/data/com.hiki.vpn/files/test_profile.json` (не попадает в git).
+На текущем этапе используется один тестовый VLESS-профиль.
 
-Формат и пример: `docs/TEST_PROFILE.md`.
+Добавление выполняется непосредственно в приложении:
+
+```text
+Тестовый профиль (VLESS) → JSON → Сохранить
+```
+
+Профиль хранится локально:
+
+```text
+/data/data/com.hiki.vpn/files/test_profile.json
+```
+
+Файл не должен попадать в Git-репозиторий.
+
+Формат конфигурации и примеры:
+
+```text
+docs/TEST_PROFILE.md
+```
+
+> **Не публикуйте реальные UUID, пароли, ключи и другие данные доступа к VPN-серверам.**
+
+---
+
+## Планы развития
+
+Разработка разделена на несколько этапов.
+
+| Этап | Задача | Статус |
+|---|---|---|
+| 0 | Технический прототип и интеграция sing-box | Выполнен |
+| 1 | Архитектура приложения и основные экраны | Запланирован |
+| 2 | Парсер ссылок и поддержка протоколов | Запланирован |
+| 3 | Управление серверами и подписками | Запланирован |
+| 4 | Расширенные возможности VPN-движка | Запланирован |
+| 5 | Статистика и проверка задержек | Запланирован |
+| 6 | Полировка интерфейса и UX | Запланирован |
+| 7 | Подготовка релиза | Запланирован |
+
+> Статусы этапов отражают общий план проекта. Отдельные функции могут разрабатываться и тестироваться независимо.
+
+---
 
 ## Лицензия
 
-GPL-3.0 (из-за sing-box). Подробности: `LICENSE`, `docs/LICENSING.md`.
+HIKI VPN распространяется под лицензией **GNU General Public License v3.0 (GPL-3.0)** с учётом лицензионных обязательств используемых компонентов.
+
+Основной VPN-движок sing-box также распространяется под GPL-3.0.
+
+Полный текст лицензии находится в файле:
+
+```text
+LICENSE
+```
+
+Дополнительная информация:
+
+```text
+docs/LICENSING.md
+```
+
+---
+
+**HIKI VPN** — проект находится в активной разработке.
