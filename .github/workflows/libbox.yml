@@ -77,6 +77,7 @@ jobs:
           SINGBOX_VERSION: ${{ inputs.singbox_version }}
         run: |
           set -euo pipefail
+          gomobile init
           gomobile bind \
             -o ../libbox.aar \
             -target "${{ inputs.targets }}" \
