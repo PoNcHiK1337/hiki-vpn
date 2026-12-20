@@ -54,12 +54,15 @@ jobs:
 
       - name: Install Android platform 24 (android.jar для gomobile)
         run: |
-          set -euo pipefail
+          set -eo pipefail
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           fi
+          # sdkmanager завершает чтение ввода раньше, чем yes: SIGPIPE не должен валить шаг
+          set +o pipefail
           yes | "$SDKMANAGER" "platforms;android-24" > /dev/null
+          set -o pipefail
 
       - name: Install gomobile v0.1.12
         run: |
