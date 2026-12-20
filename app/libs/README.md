@@ -5,6 +5,6 @@
 Варианты:
 
 1. GitHub Actions: `.github/workflows/libbox.yml` → Run workflow → скачать артефакт.
-2. Локально в Termux: см. `docs/PHASE_0_REPORT.md`, раздел 8.
+2. Локальная сборка: шаги зафиксированы в workflow `.github/workflows/libbox.yml`.
 
 Файл не хранится в git (см. `.gitignore`).

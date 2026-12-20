@@ -10,11 +10,15 @@ local.properties
 .idea/
 *.iml
 
-# libbox.aar собирается из официального sing-box (см. .github/workflows/libbox.yml
-# или docs/PHASE_0_REPORT.md) и не хранится в репозитории.
+# libbox.aar собирается из официального sing-box (см. .github/workflows/libbox.yml)
+# и не хранится в репозитории.
 app/libs/libbox.aar
 app/libs/libbox-sources.jar
 
 # Termux / misc
 .DS_Store
 *.log
+
+# Private development reports
+docs/PHASE_*_REPORT.md
+docs/PROGRESS_REPORT.md

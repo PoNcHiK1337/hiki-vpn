@@ -1,10 +1,10 @@
-package com.hiki.vpn.data
+package com.hiki.vpn.data.legacy
 
 import org.json.JSONObject
 
 /**
- * Минимальное описание тестового VLESS-профиля для этапа 0.
- * Хранится в filesDir/test_profile.json, чтобы секреты не попадали в git.
+ * Минимальное описание тестового VLESS-профиля этапа 0 (устаревший формат).
+ * Сохранён для обратной совместимости и миграции filesDir/test_profile.json в Room.
  */
 data class TestProfile(
     val name: String = "test",

@@ -1,5 +1,6 @@
 package com.hiki.vpn.engine
 
+import com.hiki.vpn.domain.model.TrafficSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,8 @@ sealed interface VpnState {
 }
 
 /**
- * Глобальное состояние, общее для Activity и VpnService (один процесс).
+ * Состояние движка, общее для сервиса и слоя контроллера (один процесс).
+ * UI не должен обращаться сюда напрямую — только через domain.VpnController.
  */
 object EngineStatus {
 
@@ -31,6 +33,9 @@ object EngineStatus {
 
     private val _ipCheckDone = MutableStateFlow(false)
     val ipCheckDone: StateFlow<Boolean> = _ipCheckDone.asStateFlow()
+
+    private val _traffic = MutableStateFlow(TrafficSnapshot())
+    val traffic: StateFlow<TrafficSnapshot> = _traffic.asStateFlow()
 
     fun setIpCheckDone(done: Boolean) {
         _ipCheckDone.value = done
@@ -50,5 +55,13 @@ object EngineStatus {
 
     fun log(message: String) {
         _lastLog.value = message
+    }
+
+    fun updateTraffic(snapshot: TrafficSnapshot) {
+        _traffic.value = snapshot
+    }
+
+    fun resetTraffic() {
+        _traffic.value = TrafficSnapshot()
     }
 }
