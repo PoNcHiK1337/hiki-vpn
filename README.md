@@ -7,6 +7,9 @@
 реальному VLESS-серверу через собственный `VpnService`, проверка `checkConfig`,
 отображение реального состояния и внешнего IP.
 
+- Репозиторий: https://github.com/PoNcHiK1337/hiki-vpn
+- CI-сборка `libbox.aar` (arm64-v8a + armeabi-v7a): Actions → «Build libbox.aar».
+
 ## Структура
 
 ```

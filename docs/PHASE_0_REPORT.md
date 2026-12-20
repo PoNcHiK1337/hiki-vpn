@@ -113,6 +113,12 @@ Compose 1.13.x требует `minCompileSdk=37`, Compose 1.10.0 — 35.
 `.github/workflows/libbox.yml` использует официальный NDK r28 и собирает
 `android/arm64,android/arm`.
 
+**Итоговый `app/libs/libbox.aar`** взят из CI (run `50590425229`): содержит
+`arm64-v8a` (61,9 МБ) и `armeabi-v7a` (57,6 МБ), собран Go 1.26.11 + NDK r28.
+Проверен в JVM Termux: `setup OK`, `version=v1.14.9`, `checkConfig OK`.
+Локальная сборка (Go 1.27.5, NDK r30, только arm64) также проверена полностью
+(см. раздел 5).
+
 ---
 
 ## 4. Результаты сборки APK
@@ -120,12 +126,11 @@ Compose 1.13.x требует `minCompileSdk=37`, Compose 1.10.0 — 35.
 ```
 ./gradlew :app:assembleDebug
 BUILD SUCCESSFUL
-app/build/outputs/apk/debug/app-debug.apk — 39 МБ
+app/build/outputs/apk/debug/app-debug.apk — 60 МБ
 ```
 
-- В APK присутствует `lib/arm64-v8a/libbox.so`.
-- ABI ограничены `arm64-v8a` (в `app/build.gradle.kts`), чтобы не устанавливать
-  приложение на неподдерживаемые архитектуры.
+- В APK присутствуют `lib/arm64-v8a/libbox.so` и `lib/armeabi-v7a/libbox.so`
+  (обе ABI из CI-сборки).
 - APK скопирован для установки: `~/storage/downloads/HIKI-VPN-phase0-debug.apk`.
 
 ---
@@ -170,6 +175,10 @@ service stopped
 выпускает трафик наружу. Это подтверждает корректность интеграции
 CommandServer/OverrideOptions и валидность схемы конфига.
 
+1. **CI-артефакт** (`libbox-v1.14.9`, run 50590425229) также проверен в JVM:
+   `setup OK`, `version=v1.14.9`, `go=go1.26.11, android/arm64`,
+   `checkConfig OK, hasTunInbound=true`.
+
 ### 5.3. Найденный и исправленный дефект
 
 При первом прогоне sing-box упал с `SIGSEGV` в
@@ -203,23 +212,21 @@ CommandServer/OverrideOptions и валидность схемы конфига.
 
 ## 6. Известные проблемы и ограничения
 
-1. **Только arm64-v8a.** armeabi-v7a будет добавлен CI-сборкой
-   (`-target android/arm64,android/arm`).
-2. **Размер APK 39 МБ** из-за `libbox.so` 60 МБ (не сжат в APK из-за
+1. **Размер APK 60 МБ** (две ABI, `libbox.so` 62 МБ + 58 МБ, не сжаты из-за
    `useLegacyPackaging`). Позже — split по ABI и/или strip.
-3. **Нет статистики трафика** — `CommandClient` не подключён (этап 1+).
-4. **Нет парсера share-ссылок** — профиль задаётся JSON вручную.
-5. **Нет автопереподключения, split tunneling, подписок** — вне этапа 0.
-6. **Kill Switch** возможен только системный (Always-on VPN + «Блокировать
+2. **Нет статистики трафика** — `CommandClient` не подключён (этап 1+).
+3. **Нет парсера share-ссылок** — профиль задаётся JSON вручную.
+4. **Нет автопереподключения, split tunneling, подписок** — вне этапа 0.
+5. **Kill Switch** возможен только системный (Always-on VPN + «Блокировать
    соединения без VPN»), программно недоступен.
-7. **Проверка IP** зависит от `api.ipify.org` (fallback: ifconfig.me, icanhazip.com).
-8. **`startForeground` с типом `systemExempted`** — на некоторых OEM может
+6. **Проверка IP** зависит от `api.ipify.org` (fallback: ifconfig.me, icanhazip.com).
+7. **`startForeground` с типом `systemExempted`** — на некоторых OEM может
    потребоваться fallback; на Android 15 у VPN-приложений тип разрешён.
-9. **`fixAndroidStack = true`** — включает обход переполнения стека при
+8. **`fixAndroidStack = true`** — включает обход переполнения стека при
    Java→Go колбэках (как в SFA).
-10. **Fallback `findConnectionOwner` для API 26–28** не проверен на устройстве
-    (телефон — Android 15, API 35).
-11. **`POST_NOTIFICATIONS`** запрашивается при старте; без разрешения
+9. **Fallback `findConnectionOwner` для API 26–28** не проверен на устройстве
+   (телефон — Android 15, API 35).
+10. **`POST_NOTIFICATIONS`** запрашивается при старте; без разрешения
     foreground-уведомление может быть скрыто, сервис при этом работает.
 
 ---
@@ -270,3 +277,16 @@ gomobile bind -o ../libbox.aar -target android/arm64 -androidapi 24 \
 
 HIKI VPN распространяется под **GPL-3.0** (используется sing-box, GPL-3.0).
 Файл `LICENSE` добавлен, сведения о компонентах — `docs/LICENSING.md`.
+
+---
+
+## 10. Публикация на GitHub
+
+- Репозиторий: https://github.com/PoNcHiK1337/hiki-vpn (публичный, ветка `main`).
+- В репозиторий не попадают: `libbox.aar`, `libbox-sources.jar`, APK,
+  `local.properties` (см. `.gitignore`).
+- CI-сборка `libbox.aar`: Actions → «Build libbox.aar» → Run workflow.
+  Успешный запуск: https://github.com/PoNcHiK1337/hiki-vpn/actions/runs/50590425229
+  (артефакт `libbox-v1.14.9`: `libbox.aar` 40 МБ, `libbox-sources.jar`).
+- В ходе настройки CI исправлены две ошибки workflow: SIGPIPE от `yes | sdkmanager`
+  при `pipefail` и отсутствие `gomobile init` перед `bind`.

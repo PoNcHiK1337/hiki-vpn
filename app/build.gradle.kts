@@ -18,8 +18,8 @@ android {
         versionName = "0.1.0-phase0"
 
         ndk {
-            // libbox.aar на этапе 0 собран только под arm64-v8a.
-            abiFilters += listOf("arm64-v8a")
+            // AAR из CI (libbox v1.14.9) содержит arm64-v8a и armeabi-v7a.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
