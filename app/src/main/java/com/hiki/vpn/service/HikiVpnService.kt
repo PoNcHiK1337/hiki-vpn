@@ -19,6 +19,7 @@ import com.hiki.vpn.engine.EngineStatus
 import com.hiki.vpn.engine.IpChecker
 import com.hiki.vpn.engine.LibboxRuntime
 import com.hiki.vpn.engine.PlatformBridge
+import com.hiki.vpn.engine.TunnelIpCheck
 import com.hiki.vpn.engine.VpnState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,12 @@ class HikiVpnService : VpnService() {
 
     private val actionMutex = Mutex()
 
+    private val tunnelIpCheck = TunnelIpCheck(
+        scope = scope,
+        fetch = { IpChecker.fetch() },
+        onResult = ::onTunnelIpChecked,
+    )
+
     private lateinit var bridge: PlatformBridge
 
     @Volatile
@@ -45,8 +52,10 @@ class HikiVpnService : VpnService() {
         bridge = PlatformBridge(this, this)
         DiagnosticsLog.info(TAG, "VPN-сервис создан")
         AppContainer.engine.onStopped = { reason ->
+            tunnelIpCheck.cancel()
             scope.launch {
                 actionMutex.withLock {
+                    tunnelIpCheck.cancel()
                     runCatching { AppContainer.engine.stop() }
                         .onFailure { DiagnosticsLog.error(TAG, "engine.stop failed after serviceStop", it) }
                     clearSession()
@@ -71,6 +80,7 @@ class HikiVpnService : VpnService() {
     }
 
     private fun handleConnect() {
+        tunnelIpCheck.cancel()
         try {
             startForegroundWithType(buildNotification("Подключение…"))
         } catch (t: Throwable) {
@@ -111,16 +121,12 @@ class HikiVpnService : VpnService() {
                     EngineStatus.setState(VpnState.Connected(startedAt))
                     updateNotification("Подключено · ${profile.displayName}")
 
-                    val ip = runCatching { IpChecker.fetch() }.getOrNull()
-                    EngineStatus.setTunnelIp(ip)
-                    EngineStatus.setIpCheckDone(true)
-                    if (ip == null) {
-                        EngineStatus.log("Туннель запущен, но проверить внешний IP через него не удалось")
-                        DiagnosticsLog.warn(TAG, "IpChecker не смог определить внешний IP")
-                    } else {
-                        DiagnosticsLog.info(TAG, "Туннель запущен, внешний IP получен")
-                    }
+                    // Проверка IP идёт в фоне и не удерживает actionMutex,
+                    // поэтому отключение VPN не ждёт её завершения.
+                    tunnelIpCheck.start()
+                    DiagnosticsLog.info(TAG, "Запущена проверка внешнего IP через туннель")
                 } catch (t: Throwable) {
+                    tunnelIpCheck.cancel()
                     DiagnosticsLog.error(TAG, "Ошибка подключения", t)
                     runCatching { AppContainer.engine.stop() }
                         .onFailure { DiagnosticsLog.error(TAG, "engine.stop failed after connect error", it) }
@@ -148,9 +154,12 @@ class HikiVpnService : VpnService() {
 
     private fun handleDisconnect() {
         DiagnosticsLog.info(TAG, "Запрошено отключение")
+        // Снимаем проверку IP сразу, не дожидаясь блокировки действий.
+        tunnelIpCheck.cancel()
         scope.launch {
             try {
                 actionMutex.withLock {
+                    tunnelIpCheck.cancel()
                     recordSessionAndStop()
                     EngineStatus.setState(VpnState.Idle)
                     EngineStatus.setIpCheckDone(false)
@@ -158,11 +167,27 @@ class HikiVpnService : VpnService() {
                     shutdownService()
                 }
             } catch (t: Throwable) {
+                tunnelIpCheck.cancel()
                 DiagnosticsLog.error(TAG, "Ошибка при отключении", t)
                 runCatching { AppContainer.engine.stop() }
                 EngineStatus.setState(VpnState.Idle)
+                EngineStatus.setIpCheckDone(false)
                 shutdownService()
             }
+        }
+    }
+
+    private fun onTunnelIpChecked(result: Result<String>) {
+        if (EngineStatus.state.value !is VpnState.Connected) return
+        result.onSuccess { ip ->
+            EngineStatus.setTunnelIp(ip)
+            EngineStatus.setIpCheckDone(true)
+            DiagnosticsLog.info(TAG, "Туннель запущен, внешний IP получен")
+        }.onFailure { error ->
+            EngineStatus.setTunnelIp(null)
+            EngineStatus.setIpCheckDone(true)
+            EngineStatus.log("Туннель запущен, но проверить внешний IP через него не удалось")
+            DiagnosticsLog.warn(TAG, "IpChecker не смог определить внешний IP", error)
         }
     }
 
@@ -207,8 +232,10 @@ class HikiVpnService : VpnService() {
 
     override fun onRevoke() {
         DiagnosticsLog.warn(TAG, "VPN-разрешение отозвано системой")
+        tunnelIpCheck.cancel()
         scope.launch {
             actionMutex.withLock {
+                tunnelIpCheck.cancel()
                 runCatching { recordSessionAndStop() }
                     .onFailure { DiagnosticsLog.error(TAG, "recordSessionAndStop failed on revoke", it) }
                 EngineStatus.setState(VpnState.Idle)
@@ -221,6 +248,7 @@ class HikiVpnService : VpnService() {
 
     override fun onDestroy() {
         DiagnosticsLog.info(TAG, "VPN-сервис уничтожен")
+        tunnelIpCheck.cancel()
         AppContainer.engine.onStopped = null
         // Останавливаем движок в отдельном потоке: closeService блокирующий.
         Thread({

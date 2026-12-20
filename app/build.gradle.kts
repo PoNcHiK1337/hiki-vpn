@@ -15,8 +15,8 @@ android {
         applicationId = "com.hiki.vpn"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1-phase1"
+        versionCode = 4
+        versionName = "0.2.2-phase1"
 
         ndk {
             // AAR из CI (libbox v1.14.9) содержит arm64-v8a и armeabi-v7a.
