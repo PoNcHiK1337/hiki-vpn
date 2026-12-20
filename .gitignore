@@ -20,5 +20,6 @@ app/libs/libbox-sources.jar
 *.log
 
 # Private development reports
+docs/CONNECTION_CRASH_REPORT.md
 docs/PHASE_*_REPORT.md
 docs/PROGRESS_REPORT.md

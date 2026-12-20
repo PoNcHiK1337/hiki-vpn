@@ -5,12 +5,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.VpnService
+import android.os.Build
 import android.util.Log
 import com.hiki.vpn.MainActivity
 import com.hiki.vpn.R
 import com.hiki.vpn.config.EngineConfig
+import com.hiki.vpn.diagnostics.DiagnosticsLog
 import com.hiki.vpn.di.AppContainer
+import com.hiki.vpn.engine.ConnectionErrors
 import com.hiki.vpn.engine.EngineStatus
 import com.hiki.vpn.engine.IpChecker
 import com.hiki.vpn.engine.LibboxRuntime
@@ -39,10 +43,12 @@ class HikiVpnService : VpnService() {
         super.onCreate()
         createNotificationChannel()
         bridge = PlatformBridge(this, this)
+        DiagnosticsLog.info(TAG, "VPN-сервис создан")
         AppContainer.engine.onStopped = { reason ->
             scope.launch {
                 actionMutex.withLock {
-                    AppContainer.engine.stop()
+                    runCatching { AppContainer.engine.stop() }
+                        .onFailure { DiagnosticsLog.error(TAG, "engine.stop failed after serviceStop", it) }
                     clearSession()
                     EngineStatus.setState(VpnState.Error(reason))
                     shutdownService()
@@ -65,12 +71,26 @@ class HikiVpnService : VpnService() {
     }
 
     private fun handleConnect() {
-        startForeground(NOTIFICATION_ID, buildNotification("Подключение…"))
+        try {
+            startForegroundWithType(buildNotification("Подключение…"))
+        } catch (t: Throwable) {
+            DiagnosticsLog.error(TAG, "startForeground failed", t)
+            EngineStatus.setState(
+                VpnState.Error(
+                    "Не удалось запустить VPN-сервис. Проверьте разрешение на уведомления и попробуйте ещё раз.",
+                ),
+            )
+            DiagnosticsLog.publishDiagnostics()
+            runCatching { stopSelf() }
+            return
+        }
+
         EngineStatus.setState(VpnState.Connecting)
         EngineStatus.setTunnelIp(null)
         EngineStatus.setIpCheckDone(false)
         EngineStatus.resetTraffic()
         EngineStatus.log("")
+        DiagnosticsLog.info(TAG, "Запрошено подключение")
 
         scope.launch {
             actionMutex.withLock {
@@ -78,11 +98,14 @@ class HikiVpnService : VpnService() {
                     AppContainer.awaitLegacyMigration()
                     val profile = AppContainer.serverRepository.getActive()
                         ?: error("Сервер не выбран. Добавьте или выберите сервер на вкладке «Серверы».")
+                    DiagnosticsLog.info(TAG, "Профиль загружен: protocol=${profile.protocol}")
 
                     val config = EngineConfig.build(profile)
                     LibboxRuntime.checkConfig(config)
+                    DiagnosticsLog.info(TAG, "Конфигурация sing-box проверена")
 
                     AppContainer.engine.start(bridge, config)
+                    DiagnosticsLog.info(TAG, "Движок sing-box запущен")
                     val startedAt = System.currentTimeMillis()
                     sessionStartedAt = startedAt
                     EngineStatus.setState(VpnState.Connected(startedAt))
@@ -93,25 +116,51 @@ class HikiVpnService : VpnService() {
                     EngineStatus.setIpCheckDone(true)
                     if (ip == null) {
                         EngineStatus.log("Туннель запущен, но проверить внешний IP через него не удалось")
+                        DiagnosticsLog.warn(TAG, "IpChecker не смог определить внешний IP")
+                    } else {
+                        DiagnosticsLog.info(TAG, "Туннель запущен, внешний IP получен")
                     }
                 } catch (t: Throwable) {
-                    AppContainer.engine.stop()
+                    DiagnosticsLog.error(TAG, "Ошибка подключения", t)
+                    runCatching { AppContainer.engine.stop() }
+                        .onFailure { DiagnosticsLog.error(TAG, "engine.stop failed after connect error", it) }
                     sessionStartedAt = null
                     clearSession()
-                    EngineStatus.setState(VpnState.Error(t.message ?: t.toString()))
+                    EngineStatus.setState(VpnState.Error(ConnectionErrors.toUserMessage(t)))
+                    DiagnosticsLog.publishDiagnostics()
                     shutdownService()
                 }
             }
         }
     }
 
+    private fun startForegroundWithType(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
     private fun handleDisconnect() {
+        DiagnosticsLog.info(TAG, "Запрошено отключение")
         scope.launch {
-            actionMutex.withLock {
-                recordSessionAndStop()
+            try {
+                actionMutex.withLock {
+                    recordSessionAndStop()
+                    EngineStatus.setState(VpnState.Idle)
+                    EngineStatus.setIpCheckDone(false)
+                    EngineStatus.log("")
+                    shutdownService()
+                }
+            } catch (t: Throwable) {
+                DiagnosticsLog.error(TAG, "Ошибка при отключении", t)
+                runCatching { AppContainer.engine.stop() }
                 EngineStatus.setState(VpnState.Idle)
-                EngineStatus.setIpCheckDone(false)
-                EngineStatus.log("")
                 shutdownService()
             }
         }
@@ -134,7 +183,10 @@ class HikiVpnService : VpnService() {
                     downloadBytes = traffic.downloadBytes,
                     durationMs = durationMs,
                 )
-            }.onFailure { Log.w(TAG, "Не удалось сохранить статистику сессии", it) }
+            }.onFailure {
+                Log.w(TAG, "Не удалось сохранить статистику сессии", it)
+                DiagnosticsLog.warn(TAG, "Не удалось сохранить статистику сессии", it)
+            }
         }
         EngineStatus.resetTraffic()
         EngineStatus.setTunnelIp(null)
@@ -147,14 +199,18 @@ class HikiVpnService : VpnService() {
     }
 
     private fun shutdownService() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        runCatching {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }.onFailure { DiagnosticsLog.warn(TAG, "shutdownService failed", it) }
     }
 
     override fun onRevoke() {
+        DiagnosticsLog.warn(TAG, "VPN-разрешение отозвано системой")
         scope.launch {
             actionMutex.withLock {
-                recordSessionAndStop()
+                runCatching { recordSessionAndStop() }
+                    .onFailure { DiagnosticsLog.error(TAG, "recordSessionAndStop failed on revoke", it) }
                 EngineStatus.setState(VpnState.Idle)
                 EngineStatus.setIpCheckDone(false)
                 EngineStatus.log("VPN отключён системой (разрешение отозвано)")
@@ -164,9 +220,13 @@ class HikiVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        DiagnosticsLog.info(TAG, "VPN-сервис уничтожен")
         AppContainer.engine.onStopped = null
         // Останавливаем движок в отдельном потоке: closeService блокирующий.
-        Thread { AppContainer.engine.stop() }.start()
+        Thread({
+            runCatching { AppContainer.engine.stop() }
+                .onFailure { DiagnosticsLog.error(TAG, "engine.stop failed in onDestroy", it) }
+        }, "hiki-engine-stop").start()
         scope.cancel()
         super.onDestroy()
     }
@@ -203,8 +263,10 @@ class HikiVpnService : VpnService() {
     }
 
     private fun updateNotification(text: String) {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(text))
+        runCatching {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, buildNotification(text))
+        }.onFailure { DiagnosticsLog.warn(TAG, "updateNotification failed", it) }
     }
 
     companion object {

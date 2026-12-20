@@ -17,6 +17,7 @@ import com.hiki.libbox.OverrideOptions
 import com.hiki.libbox.StatusMessage
 import com.hiki.libbox.StringIterator
 import com.hiki.libbox.SystemProxyStatus
+import com.hiki.vpn.diagnostics.DiagnosticsLog
 import com.hiki.vpn.domain.model.TrafficSnapshot
 
 /**
@@ -48,6 +49,7 @@ class SingboxEngine(@Suppress("unused") private val context: Context) {
     private val handler = object : CommandServerHandler {
         override fun serviceStop() {
             Log.i(TAG, "serviceStop from sing-box")
+            DiagnosticsLog.warn(TAG, "sing-box инициировал остановку сервиса")
             onStopped?.invoke("sing-box остановил сервис")
         }
 
@@ -115,18 +117,27 @@ class SingboxEngine(@Suppress("unused") private val context: Context) {
         LibboxRuntime.setup(context)
 
         val newServer = Libbox.newCommandServer(handler, bridge)
-        newServer.start()
+        var serviceStartAttempted = false
         try {
+            newServer.start()
+            serviceStartAttempted = true
             newServer.startOrReloadService(configJson, OverrideOptions())
         } catch (t: Throwable) {
+            DiagnosticsLog.error(TAG, "Не удалось запустить sing-box", t)
+            if (serviceStartAttempted) {
+                runCatching { newServer.closeService() }
+                    .onFailure { DiagnosticsLog.warn(TAG, "closeService after failed start failed", it) }
+            }
             runCatching { newServer.close() }
-            bridge.closeTun()
+                .onFailure { DiagnosticsLog.warn(TAG, "close server after failed start failed", it) }
+            bridge.release()
             throw t
         }
 
         server = newServer
         this.bridge = bridge
         startTrafficClient()
+        DiagnosticsLog.info(TAG, "sing-box запущен")
         Log.i(TAG, "sing-box started")
     }
 
@@ -137,13 +148,14 @@ class SingboxEngine(@Suppress("unused") private val context: Context) {
         server = null
         if (current != null) {
             runCatching { current.closeService() }
-                .onFailure { Log.w(TAG, "closeService failed", it) }
+                .onFailure { DiagnosticsLog.warn(TAG, "closeService failed", it) }
             runCatching { current.close() }
-                .onFailure { Log.w(TAG, "close failed", it) }
+                .onFailure { DiagnosticsLog.warn(TAG, "close failed", it) }
             Log.i(TAG, "sing-box stopped")
         }
-        bridge?.closeTun()
+        val currentBridge = bridge
         bridge = null
+        currentBridge?.release()
         synchronized(trafficLock) {
             lastUploadTotal = -1L
             lastDownloadTotal = -1L
@@ -165,6 +177,7 @@ class SingboxEngine(@Suppress("unused") private val context: Context) {
             trafficClient = client
             client.connect()
         }.onFailure { error ->
+            DiagnosticsLog.warn(TAG, "traffic client unavailable", error)
             Log.w(TAG, "traffic client unavailable: ${error.message}")
             trafficClient = null
         }
@@ -175,7 +188,7 @@ class SingboxEngine(@Suppress("unused") private val context: Context) {
         trafficClient = null
         if (client != null) {
             runCatching { client.disconnect() }
-                .onFailure { Log.w(TAG, "traffic client disconnect failed", it) }
+                .onFailure { DiagnosticsLog.warn(TAG, "traffic client disconnect failed", it) }
         }
         synchronized(trafficLock) {
             lastUploadTotal = -1L

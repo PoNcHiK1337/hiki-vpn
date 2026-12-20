@@ -5,6 +5,7 @@ import android.util.Log
 import com.hiki.libbox.Libbox
 import com.hiki.libbox.SetupOptions
 import com.hiki.vpn.BuildConfig
+import com.hiki.vpn.diagnostics.DiagnosticsLog
 import java.io.File
 
 /**
@@ -42,6 +43,7 @@ object LibboxRuntime {
 
             Libbox.setup(options)
             initialized = true
+            DiagnosticsLog.info(TAG, "libbox setup ok: version=${Libbox.version()}")
             Log.i(TAG, "setup ok: libbox=${Libbox.version()}, go=${Libbox.goVersion()}")
         }
     }
